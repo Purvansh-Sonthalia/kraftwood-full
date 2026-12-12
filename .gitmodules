@@ -1,0 +1,6 @@
+[submodule "kraftwood-attendence"]
+	path = kraftwood-attendence
+	url = https://github.com/Purvansh-Sonthalia/kraftwood-attendence.git
+[submodule "kraftwood-factory"]
+	path = kraftwood-factory
+	url = https://github.com/Purvansh-Sonthalia/kraftwood-factory.git

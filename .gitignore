@@ -1,0 +1,8 @@
+# Local-only and generated files
+.env
+.env.*
+!.env.example
+supabase/.temp/
+**/node_modules/
+**/.next/
+**/out/

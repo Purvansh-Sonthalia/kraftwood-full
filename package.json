@@ -1,0 +1,13 @@
+{
+  "name": "kraftwood-workspace",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "db:push:linked": "npx supabase db push --linked",
+    "db:reset": "npx supabase db reset",
+    "db:reset:linked": "npx supabase db reset --linked",
+    "db:test": "npx supabase test db",
+    "db:build:v4": "node scripts/build-v4-migrations.mjs",
+    "functions:deploy": "npx supabase functions deploy create-supervisor delete-supervisor platform-manage change-own-password change-supervisor-password --project-ref wegdnadgyflamldnldhn"
+  }
+}

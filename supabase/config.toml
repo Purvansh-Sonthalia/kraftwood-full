@@ -1,0 +1,37 @@
+project_id = "kraftwood-attendance"
+
+[api]
+enabled = true
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 500
+
+[db]
+major_version = 15
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000"]
+
+[auth.email]
+enable_signup = false
+
+[functions.create-supervisor]
+verify_jwt = true
+
+[functions.platform-manage]
+verify_jwt = true
+
+[functions.delete-supervisor]
+verify_jwt = true
+
+[functions.change-supervisor-password]
+verify_jwt = true
+
+[functions.change-own-password]
+verify_jwt = true

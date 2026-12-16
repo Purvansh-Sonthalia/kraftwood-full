@@ -4,6 +4,8 @@ do $$
 declare
  org uuid:=gen_random_uuid(); manager uuid:=gen_random_uuid(); worker uuid:=gen_random_uuid(); membership uuid:=gen_random_uuid();
  w uuid; i uuid; pending uuid; done uuid; req uuid:=gen_random_uuid(); args jsonb;
+ site_version timestamptz; stage_order jsonb; priority_key uuid; live_diagram uuid;
+ supervisor_site uuid; supervisor_item uuid;
  second_site uuid; other uuid; copied uuid; uploaded uuid:=gen_random_uuid(); attachment uuid;
 begin
  insert into public.organizations(id,name) values(org,'Factory test');
@@ -17,9 +19,15 @@ begin
  args:=jsonb_build_object('site',w,'name','Cabinets','quantity',10);
  i:=(public.factory_write(org,'create',args,req)->>'id')::uuid;
  assert public.factory_write(org,'create',args,req)->>'id'=i::text;
+ assert not exists (select from public.worksites where id=w);
  select id into pending from public.factory_statuses where organization_id=org and is_default;
  select id into done from public.factory_statuses where organization_id=org and name='Completed';
- perform public.factory_write(org,'progress',jsonb_build_object('id',i,'version',1,'src',pending,'dest',done,'quantity',3),gen_random_uuid());
+ args:=jsonb_build_object('id',i,'version',1,'src',pending,'dest',done,'quantity',3,'remarks','Assembly checked');
+ req:=gen_random_uuid();
+ assert public.factory_write(org,'progress',args,req)->>'version'='2';
+ assert public.factory_write(org,'progress',args,req)->>'version'='2';
+ assert (select count(*)=1 from public.factory_events where request_id=req::text and action='Status history');
+ assert public.factory_item_history(org,i)->0->'after_data'->>'remarks'='Assembly checked';
  assert (select units=3 from public.factory_item_status_quantities where item_id=i and status_id=done);
  second_site:=(public.factory_write(org,'site','{"name":"Inactive test","code":"F2","timezone":"Asia/Kolkata"}',gen_random_uuid())->>'id')::uuid;
  other:=(public.factory_write(org,'create',jsonb_build_object('name','Shelf','site',second_site),gen_random_uuid())->>'id')::uuid;
@@ -35,25 +43,54 @@ begin
  perform public.factory_write(org,'remove',jsonb_build_object('id',other,'attachment',attachment,'version',1),gen_random_uuid());
  assert exists(select from public.factory_item_attachments where item_id=copied and file_id=uploaded and removed_at is null);
  perform public.factory_write(org,'trash',jsonb_build_object('id',copied,'version',1),gen_random_uuid());
- update public.worksites set is_active=false where id=second_site;
+ update public.factory_worksites set is_active=false where id=second_site;
  assert (public.factory_read(org,'Settings')->'statuses'->0->>'affected')::int=7;
- perform public.factory_write(org,'retire',jsonb_build_object('id',pending,'dest',done),gen_random_uuid());
+ assert not (public.factory_write(org,'retire',jsonb_build_object('id',pending,'dest',done,'affected',7),gen_random_uuid()) ? 'failure');
  assert (select units=1 from public.factory_item_status_quantities where item_id=other and status_id=pending);
  assert (select units=10 from public.factory_item_status_quantities where item_id=i and status_id=done);
  perform public.factory_write(org,'access',jsonb_build_object('id',membership,'enabled',true),gen_random_uuid());
  perform set_config('request.jwt.claim.sub',worker::text,true);
  assert jsonb_array_length(public.factory_read(org,'Dashboard')->'rows')=1;
  assert jsonb_array_length(public.factory_read(org,'Worksites')->'sites')=1;
+ assert (public.factory_read(org,'Dashboard Summary')->'summary'->w::text->>'units')::int=10;
+ assert public.factory_work_item_list(org,site_id=>w,search_term=>'cabin',status_id=>done::text)->>'list_total'='1';
+ assert public.factory_work_item_list(org,site_id=>w,priority_key=>gen_random_uuid()::text)->>'list_total'='0';
  assert not private.can_access_worksite(org,w);
  assert not private.factory_storage_access('factory-private',args->>'path',true);
  assert not private.factory_storage_access('factory-private',args->>'path',false);
  assert not has_table_privilege('authenticated','public.factory_work_items','select');
  assert not has_function_privilege('anon','public.factory_write(uuid,text,jsonb,uuid)','execute');
- assert public.factory_write(org,'create',args,gen_random_uuid())->>'failure'='Access denied';
- assert public.factory_batch_items(org,'trash',jsonb_build_array(jsonb_build_object('id',i,'version',3)),gen_random_uuid())->>'failure'='Access denied';
+ assert public.factory_write(org,'status','{}',gen_random_uuid())->>'failure'='Access denied';
+ assert public.factory_write(org,'archive',jsonb_build_object('id',copied,'version',2),gen_random_uuid())->>'failure'='Access denied';
+ select updated_at into site_version from public.factory_worksites where id=w;
+ assert not (public.factory_write(org,'complete',jsonb_build_object('id',w,'updated_at',site_version),gen_random_uuid()) ? 'failure');
+ assert (select completed_at is not null from public.factory_worksites where id=w);
+ assert public.factory_write(org,'create',jsonb_build_object('site',w,'name','Should fail'),gen_random_uuid()) ? 'failure';
+ assert public.factory_batch_items(org,'trash',jsonb_build_array(jsonb_build_object('id',i,'version',3)),gen_random_uuid()) ? 'failure';
+ select updated_at into site_version from public.factory_worksites where id=w;
+ assert not (public.factory_write(org,'reopen',jsonb_build_object('id',w,'updated_at',site_version),gen_random_uuid()) ? 'failure');
+ assert (select completed_at is null from public.factory_worksites where id=w);
+ insert into public.factory_item_attachments(organization_id,item_id,file_id)
+ values(org,i,uploaded) returning id into live_diagram;
+ assert public.factory_diagram_download(org,live_diagram)->>'file'=uploaded::text;
+ assert private.factory_storage_access('factory-private',org::text||'/'||uploaded::text,false);
+ assert not private.factory_storage_access('factory-private',org::text||'/'||uploaded::text,true);
+ assert public.factory_item_history(org,i)->0->'after_data'->>'reason'='Retired status reconciled';
+ supervisor_site:=(public.factory_write(org,'site','{"name":"Supervisor site","code":"SV","timezone":"Asia/Kolkata"}',gen_random_uuid())->>'id')::uuid;
+ supervisor_item:=(public.factory_write(org,'create',jsonb_build_object('site',supervisor_site,'name','Supervisor item'),gen_random_uuid())->>'id')::uuid;
+ assert supervisor_item is not null;
+ assert public.factory_batch_items(org,'trash',jsonb_build_array(jsonb_build_object('id',supervisor_item,'version',1)),gen_random_uuid())->>'changed'='1';
  assert exists(select from public.factory_events where actor_id=worker and action='Write failed');
+ select updated_at into site_version from public.factory_worksites where id=w;
+ assert not (public.factory_write(org,'complete',jsonb_build_object('id',w,'updated_at',site_version),gen_random_uuid()) ? 'failure');
  perform set_config('request.jwt.claim.sub',manager::text,true);
- update public.worksites set is_active=true where id=second_site;
+ args:=jsonb_build_object('id',done,'name','Completed','colour','#15803d','finished',false);
+ assert public.factory_write(org,'status',args,gen_random_uuid())->>'failure' like 'Reopen worksites|%';
+ assert (select finished from public.factory_statuses where id=done);
+ assert not (public.factory_write(org,'status',args||jsonb_build_object('confirm_reopen',array[w]::text),gen_random_uuid()) ? 'failure');
+ assert (select completed_at is null from public.factory_worksites where id=w);
+ assert not (public.factory_write(org,'status',args||'{"finished":true}',gen_random_uuid()) ? 'failure');
+ update public.factory_worksites set is_active=true where id=second_site;
  assert (select units=1 from public.factory_item_status_quantities where item_id=other and status_id=done);
  perform public.factory_write(org,'restore',jsonb_build_object('id',copied,'version',2),gen_random_uuid());
  assert (select units=1 from public.factory_item_status_quantities where item_id=copied and status_id=done);
@@ -82,10 +119,22 @@ begin
  assert public.factory_save_access(org,args,req)->>'saved'='1';
  assert public.factory_save_access(org,args,gen_random_uuid()) ? 'failure';
  assert jsonb_array_length(public.factory_activity(org))>0;
+ assert not exists(select from jsonb_array_elements(public.factory_activity_feed(org,exclude_admins=>true)->'events') e
+   where e->>'role' in ('owner','admin'));
+ select jsonb_agg(id order by position,name,id) into stage_order
+ from public.factory_statuses where organization_id=org and replacement is null;
+ assert not (public.factory_write(org,'order_statuses',jsonb_build_object('expected',stage_order,'order',
+   (select jsonb_agg(entry order by place desc) from jsonb_array_elements(stage_order) with ordinality as x(entry,place))),
+   gen_random_uuid()) ? 'failure');
+ priority_key:=(public.factory_write(org,'priority','{"name":"Expedite","colour":"#ca8a04","default":true}',gen_random_uuid())->>'id')::uuid;
+ assert (select is_default from public.factory_priorities where id=priority_key);
  perform public.factory_write(org,'trash',jsonb_build_object('id',i,'version',3),gen_random_uuid());
  perform public.factory_write(org,'archive',jsonb_build_object('id',i,'version',4),gen_random_uuid());
- begin
+ insert into public.worksites(id,organization_id,name,code) values(w,org,'Attendance site','F');
  perform public.admin_delete_worksite(w);
+ assert exists(select from public.factory_worksites where id=w);
+ begin
+ delete from public.factory_worksites where id=w;
  raise exception 'site deletion succeeded';
  exception when others then if sqlerrm not like 'Factory history%' then raise; end if; end;
  perform set_config('request.jwt.claim.sub',worker::text,true);

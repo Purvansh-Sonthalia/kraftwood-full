@@ -4,9 +4,11 @@ Inventory lives under `/inventory` in Factory and uses the same Supabase identit
 
 ## Access and routes
 
-The Inventory route owns its layout, menus and authorization, outside the Factory catch-all. It uses the root auth/theme providers and the shared authenticated Supabase client. Active owners and admins have automatic operational access, manage period settings, and manage supervisors from Factory Access. An enabled supervisor can receive Inventory access with a second toggle. Revoking Factory access clears Inventory access, and granting Factory access again leaves Inventory off. Users with operational access can follow item or site **Material costs** links.
+The Inventory route owns its layout, menus and authorization, outside the Factory catch-all. It uses the root auth/theme providers and the shared authenticated Supabase client. Active owners and admins have automatic operational access, manage period settings, and manage supervisors from Factory Access. A supervisor needs both Factory access and the Inventory toggle. Revoking Factory access clears Inventory access, and granting Factory access again leaves Inventory off. Users with operational access can follow item or site **Material costs** links.
 
-The Gateway opens Masters, Transactions, Reports, Activity and Settings. A master, posted voucher or saved layout has a stable URL with organization context. Entry controls are Kraftwood components inspired by the supplied reference’s compact Gateway and voucher grid, with a scoped Go To and overlay pickers. No source or assets from the unlicensed reference are included.
+The Gateway opens Masters, Transactions, Reports, Activity, Configure and Period settings. A master, posted voucher or saved layout has a stable URL with organization context. Entry controls are Kraftwood components inspired by the supplied reference’s compact Gateway and voucher grid, with scoped Go To, F12 Configure, and overlay pickers. No source or assets from the unlicensed reference are included.
+
+Configure stores revisioned preferences per organization in Supabase, so every Inventory user in that organization sees the same field visibility, captions and order. Operators, including owners and admins, can configure screens. Required identity, posting, reporting and period fields cannot be hidden. Hidden optional fields remain in form state so editing a record does not erase their existing values. Extra stock-item fields are created under Masters → Custom fields and attached to a material family; arbitrary new voucher/report fields are not supported.
 
 ## Database and posting
 
@@ -16,12 +18,15 @@ The Gateway opens Masters, Transactions, Reports, Activity and Settings. A maste
 - `0026_factory_inventory_access.sql`: supervisor Inventory toggle in Factory Access, eligibility enforcement and automatic revocation.
 - `0027_inventory_standard_receipts.sql`: normal receipts handle first-stock entry, including unposted legacy opening drafts and presets.
 - `0028_inventory_manager_access.sql`: owners and admins inherit Inventory access, and organizations receive starter Inventory masters without a supervisor grant.
+- `0029_inventory_ui_configuration.sql`: revisioned organization-level screen preferences and audited configuration read/save RPCs. The preference table has RLS enabled and no direct client access.
 
 FIFO is per exact material variant and physical source. Receive stock creates layers for initial and later stock entries, and transfers keep each layer’s sequence and cost. An issue deducts stock and allocates material cost in one transaction. A linked job return restores original layer value and reverses cost, with last-issued-first applied when individual sheets cannot be identified. Supplier returns require available stock from the linked receipt. Posted corrections create linked reversals and preserve the original. A count reviews the balance version, then posts the difference from the reviewed book quantity. Shortages can use FIFO or a selected layer.
 
 Posting observes the same organization lock as Factory. The transaction rechecks grant, draft version, review token, Factory target, stock eligibility, period, layer balances and reference limits. A preview runs the same posting logic inside a rolled-back subtransaction. Submitted request IDs are bound to the actor and payload, including after a successfully committed response is lost. Stock and cost are authoritative PostgreSQL decimals.
 
-Material identity is family plus normalized dimensions and other identifying attributes; searchable descriptions and alternate conversion settings can change without rewriting prior ledger records. Changed identity or base unit after posting requires a new variant. Locations can be nested but grouping locations do not hold stock. Store Manager controls include named voucher presets, numbering series, reasons, reorder thresholds and typed custom fields.
+Material identity is family plus normalized dimensions and other identifying attributes; searchable descriptions and alternate conversion settings can change without rewriting prior ledger records. Changed identity or base unit after posting requires a new variant. Locations can be nested but grouping locations do not hold stock. Store Manager controls include named voucher presets, numbering series, reasons, reorder thresholds and typed custom fields. Custom fields support text, choice, number, measurement, date and yes/no values, plus required, searchable, reportable and identifying flags. A stock-item editor shows the active definitions for its family and retains inactive definition values on edits.
+
+The Configure screen covers stock-item and other master forms, voucher entry/register, report and Activity controls, and Period settings. Operators can show/hide optional controls, change captions and reorder controls within their form section. Field IDs are stable across caption changes. Custom stock-item fields discovered on a family form can also be configured. These preferences affect presentation; they cannot change authorization, posting validation, FIFO or ledger behavior.
 
 ## Reports and evidence
 
@@ -37,7 +42,7 @@ Report output uses the recorded base or entered unit. Quantity and base-rate col
 
 ## Verification and rollout
 
-1. Apply additive migrations in a disposable/staging database first. Local clean and legacy-upgrade runs use PGlite. The SQL checks cover grants, dimension identity, multi-line rollback, FIFO, returns, transfers, stale counts, linked reversals, evidence authorization and historical costs.
+1. Apply additive migrations in a disposable/staging database first. Local clean and legacy-upgrade runs use PGlite. The SQL checks cover grants, dimension identity, multi-line rollback, FIFO, returns, transfers, stale counts, linked reversals, evidence authorization and historical costs. Verify configuration isolation by organization, stale-revision conflicts, audit entries, and protection of required fields.
 2. Lint, type check and build Factory. The local browser smoke uses mocked Supabase responses for Inventory-only landing, mobile pickers, draft review and posting, the cost report route and revoked access. The local Next.js report test checks CSV escaping, numeric Excel cells, PDF output, and denied exports. Staging still needs a live Storage round trip, concurrent issue testing, report volume checks, and Android Back verification.
 3. Apply the reviewed Inventory migrations before deploying the Factory app. Owners and admins grant the pilot supervisor both permissions in Factory Access. Inventory evidence and report routes ship with Factory.
 4. Enter starting stock through Receive stock by exact variant, location and approved rate. Reconcile quantities and values against physical stock before routine issuing. In a rollout issue, revoke or pause access while retaining the ledger and audit history.

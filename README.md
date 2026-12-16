@@ -10,6 +10,8 @@ This mother repository groups the app repositories as Git submodules and owns th
 
 Both apps use the same Supabase project. Keep its schema in this root `supabase/` folder only; do not copy migrations into either app repository. Add and review schema changes here, then push them once from this repository so both apps use the same migration history.
 
+Factory Inventory uses the Factory app's `/inventory` route. Its end-to-end scope, workflow, database boundaries and rollout decisions are documented in [the Inventory implementation plan](factory-inventory-implementation-plan.md). Inventory screen configuration is organization-shared and stored in Supabase; apply `0029_inventory_ui_configuration.sql` with the linked database workflow after reviewing the migration.
+
 ## Database workflow
 
 Install the Supabase CLI and Docker, then run commands from the mother repo root:

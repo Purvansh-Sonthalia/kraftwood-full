@@ -4,7 +4,7 @@ do $$
 declare
  org uuid:=gen_random_uuid(); manager uuid:=gen_random_uuid(); worker uuid:=gen_random_uuid(); membership uuid:=gen_random_uuid();
  w uuid; i uuid; pending uuid; done uuid; req uuid:=gen_random_uuid(); args jsonb;
- site_version timestamptz; stage_order jsonb; priority_key uuid; live_diagram uuid;
+ site_version timestamptz; stage_order jsonb; priority_key uuid; live_diagram uuid; photo uuid:=gen_random_uuid(); final_image uuid;
  supervisor_site uuid; supervisor_item uuid;
  second_site uuid; other uuid; copied uuid; uploaded uuid:=gen_random_uuid(); attachment uuid;
 begin
@@ -72,6 +72,16 @@ begin
  assert (select completed_at is null from public.factory_worksites where id=w);
  insert into public.factory_item_attachments(organization_id,item_id,file_id)
  values(org,i,uploaded) returning id into live_diagram;
+ insert into public.factory_files(id,organization_id,name,mime,size) values(photo,org,'finished.jpg','image/jpeg',32);
+ insert into public.factory_item_attachments(organization_id,item_id,file_id,kind)
+ values(org,i,photo,'final_build') returning id into final_image;
+ assert public.factory_work_item_list(org,site_id=>w)->'rows' @>
+   jsonb_build_array(jsonb_build_object('id',i,'files',jsonb_build_array(
+     jsonb_build_object('id',live_diagram,'kind','diagram'),
+     jsonb_build_object('id',final_image,'kind','final_build'))));
+ assert public.factory_diagram_download(org,final_image)->>'file'=photo::text;
+ assert private.factory_storage_access('factory-private',org::text||'/'||photo::text,false);
+ assert not private.factory_storage_access('factory-private',org::text||'/'||photo::text,true);
  assert public.factory_diagram_download(org,live_diagram)->>'file'=uploaded::text;
  assert private.factory_storage_access('factory-private',org::text||'/'||uploaded::text,false);
  assert not private.factory_storage_access('factory-private',org::text||'/'||uploaded::text,true);

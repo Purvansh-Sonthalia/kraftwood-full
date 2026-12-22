@@ -10,6 +10,10 @@ This mother repository groups the app repositories as Git submodules and owns th
 
 Both apps use the same Supabase project. Keep its schema in this root `supabase/` folder only; do not copy migrations into either app repository. Add and review schema changes here, then push them once from this repository so both apps use the same migration history.
 
+## Hyperadmin application backups
+
+The Factory Hyperadmin **Database backup** tab downloads or restores a ZIP snapshot of every table in the application's `public` and `private` schemas plus all Supabase Storage bucket settings and object files. Apply `supabase/migrations/0045_platform_data_backups.sql` before using it. Restores require the same application schema version as the backup and replace current application table data and Storage files. The ZIP uses stored entries and is limited to 4 GB. Storage versioning status is recorded, but restore cannot disable versioning on a bucket that currently has it enabled. The ZIP excludes schema definitions, functions, policies, Supabase Auth credentials, and Supabase-managed internal tables; it cannot recreate a deleted Auth identity.
+
 Factory Inventory uses the Factory app's `/inventory` route. Its end-to-end scope, workflow, database boundaries and rollout decisions are documented in [the Inventory implementation plan](factory-inventory-implementation-plan.md). Inventory screen configuration is organization-shared and stored in Supabase; apply `0029_inventory_ui_configuration.sql` with the linked database workflow after reviewing the migration.
 
 ## Database workflow

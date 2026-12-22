@@ -6,3 +6,4 @@ supabase/.temp/
 **/node_modules/
 **/.next/
 **/out/
+output/step5-stock-items.csv

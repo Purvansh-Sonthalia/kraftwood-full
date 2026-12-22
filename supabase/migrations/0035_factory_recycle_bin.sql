@@ -215,7 +215,7 @@ begin
             union select u.file_id from private.factory_diagram_uploads u where u.item_id=any(item_ids)) x
       left join private.factory_diagram_uploads u on u.file_id=x.file_id
       where not exists(select from public.factory_item_attachments a join public.factory_work_items i on i.id=a.item_id
-        where a.file_id=x.file_id and case when kind='site' then i.worksite_id<>site_id else i.id<>target end);
+        where a.file_id=x.file_id and case when $2='site' then i.worksite_id<>site_id else i.id<>target end);
   end if;
   return jsonb_build_object('files',coalesce(files,'[]'));
 end $$;
@@ -245,9 +245,9 @@ begin
       site_id:=target;
       select coalesce(array_agg(id),'{}') into item_ids from public.factory_work_items where organization_id=org and worksite_id=target;
     end if;
-    select coalesce(array_agg(distinct file_id),'{}') into file_ids from (
-      select file_id from public.factory_item_attachments where item_id=any(item_ids)
-      union select file_id from private.factory_diagram_uploads where item_id=any(item_ids)) x;
+    select coalesce(array_agg(distinct x.file_id),'{}') into file_ids from (
+      select a.file_id from public.factory_item_attachments a where a.item_id=any(item_ids)
+      union select u.file_id from private.factory_diagram_uploads u where u.item_id=any(item_ids)) x;
     delete from private.factory_diagram_uploads where item_id=any(item_ids);
     delete from public.factory_item_status_quantities where organization_id=org and item_id=any(item_ids);
     delete from public.factory_work_item_materials where organization_id=org and item_id=any(item_ids);
